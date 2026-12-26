@@ -1,6 +1,6 @@
 # Remotion 3D Video Starter
 
-Template proyek **Remotion + React Three Fiber** untuk membuat video animasi 3D (1080x1920, 30 FPS) dan merendernya otomatis menjadi MP4 melalui **GitHub Actions**.
+Template proyek **Remotion + React Three Fiber** untuk membuat video animasi 3D (1920x1080, 30 FPS) dan merendernya otomatis menjadi MP4 melalui **GitHub Actions**.
 
 ## Cara Render di GitHub Actions
 1. Unggah seluruh isi folder ini ke repositori GitHub.
