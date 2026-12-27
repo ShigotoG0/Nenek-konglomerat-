@@ -1,0 +1,91 @@
+name: Elemental Rivals (2 menit, 60 FPS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - elemental-rivals
+
+concurrency:
+  group: elemental-rivals
+  cancel-in-progress: true
+
+jobs:
+  suara:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install piper-tts==1.9.2 numpy
+      - name: Buat dialog, musik, dan efek suara
+        run: |
+          python voice/make.py
+          python audio.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: suara
+          path: |
+            sound.wav
+            src/voice.json
+          retention-days: 7
+
+  render:
+    needs: suara
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          name: suara
+      - name: Dependensi Chrome
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64
+      - run: npm install
+      - run: npx remotion browser ensure
+      - name: Render bagian ${{ matrix.part }}
+        run: |
+          start=$(( ${{ matrix.part }} * 450 ))
+          name=$(printf 'part%02d.mp4' ${{ matrix.part }})
+          npx remotion render src/index.ts Video3D "out/$name" --frames=$start-$(( start + 449 )) --scale=0.5 --crf=16 --muted --gl=swangle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ matrix.part }}
+          path: out/*.mp4
+          retention-days: 3
+
+  gabung:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: suara
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: parts
+          merge-multiple: true
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Gabung, post-processing, dan pasang suara
+        run: |
+          (cd parts && for f in part*.mp4; do echo "file '$f'"; done > list.txt)
+          ffmpeg -loglevel error -f concat -safe 0 -i parts/list.txt -i sound.wav -filter_complex "[0:v]format=gbrp,split[a][b];[b]curves=all='0/0 0.72/0 1/0.85',gblur=sigma=9[g];[a][g]blend=all_mode=screen:all_opacity=0.55,eq=contrast=1.07:saturation=1.12,colorbalance=bs=0.05:rh=0.03,unsharp=5:5:0.4,noise=alls=3:allf=t,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -preset medium -crf 21 -c:a aac -b:a 192k -shortest elemental_rivals_2menit_60fps.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elemental-rivals-2menit-60fps
+          path: elemental_rivals_2menit_60fps.mp4
+          retention-days: 14
