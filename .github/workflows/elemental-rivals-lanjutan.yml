@@ -1,0 +1,86 @@
+name: Elemental Rivals (lanjutan bagian 7-8)
+
+# Hanya merender bagian yang belum jadi, lalu menggabungkannya dengan hasil run sebelumnya
+on:
+  push:
+    branches:
+      - elemental-rivals
+    paths:
+      - '.github/workflows/elemental-rivals-lanjutan.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN_LAMA: '52135175348'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        potongan: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          name: suara
+          run-id: ${{ env.RUN_LAMA }}
+          github-token: ${{ github.token }}
+      - name: Dependensi Chrome
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64
+      - run: npm install
+      - run: npx remotion browser ensure
+      - name: Render potongan ${{ matrix.potongan }}
+        run: |
+          i=${{ matrix.potongan }}
+          start=$(( 3150 + i * 90 ))
+          name=$(printf 'part%02d_%d.mp4' $(( 7 + i / 5 )) $(( i % 5 )))
+          npx remotion render src/index.ts Video3D "out/$name" --frames=$start-$(( start + 89 )) --scale=0.5 --crf=16 --muted --gl=swangle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fix-${{ matrix.potongan }}
+          path: out/*.mp4
+          retention-days: 7
+
+  gabung:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: suara
+          run-id: ${{ env.RUN_LAMA }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: parts
+          merge-multiple: true
+          run-id: ${{ env.RUN_LAMA }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fix-*
+          path: parts
+          merge-multiple: true
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Gabung, post-processing, dan pasang suara
+        run: |
+          (cd parts && ls part*.mp4 | LC_ALL=C sort | sed "s/.*/file '&'/" > list.txt && cat list.txt && test $(wc -l < list.txt) -eq 24)
+          ffmpeg -loglevel error -f concat -safe 0 -i parts/list.txt -i sound.wav -filter_complex "[0:v]format=gbrp,split[a][b];[b]curves=all='0/0 0.72/0 1/0.85',gblur=sigma=9[g];[a][g]blend=all_mode=screen:all_opacity=0.55,eq=contrast=1.07:saturation=1.12,colorbalance=bs=0.05:rh=0.03,unsharp=5:5:0.4,noise=alls=3:allf=t,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -preset medium -crf 21 -c:a aac -b:a 192k -shortest elemental_rivals_2menit_60fps.mp4
+          ffprobe -v error -show_entries format=duration -of csv=p=0 elemental_rivals_2menit_60fps.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elemental-rivals-2menit-60fps
+          path: elemental_rivals_2menit_60fps.mp4
+          retention-days: 14

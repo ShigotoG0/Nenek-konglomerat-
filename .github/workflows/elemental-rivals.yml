@@ -2,9 +2,6 @@ name: Elemental Rivals (2 menit, 60 FPS)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - elemental-rivals
 
 concurrency:
   group: elemental-rivals
